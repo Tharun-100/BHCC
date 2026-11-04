@@ -458,6 +458,31 @@ class ClinicalWorkflowTests(TestCase):
         response = APIClient().post("/api/auth/google/", {"credential": "signed-google-id-token", "acceptPolicies": True}, format="json")
         self.assertEqual(response.status_code, 403)
 
+    @override_settings(GOOGLE_CLIENT_ID="google-client-id.apps.googleusercontent.com")
+    @patch("google.oauth2.id_token.verify_oauth2_token")
+    def test_google_login_cannot_reactivate_disabled_patient(self, verify_token) -> None:
+        self.patient.is_active = False
+        self.patient.save(update_fields=["is_active"])
+        verify_token.return_value = {"email": self.patient.email, "email_verified": True}
+        response = APIClient().post("/api/auth/google/", {"credential": "signed-google-id-token"}, format="json")
+        self.assertEqual(response.status_code, 403)
+        self.patient.refresh_from_db()
+        self.assertFalse(self.patient.is_active)
+
+    @override_settings(GOOGLE_CLIENT_ID="google-client-id.apps.googleusercontent.com")
+    @patch("google.oauth2.id_token.verify_oauth2_token", side_effect=ValueError("Invalid token"))
+    def test_google_login_rejects_invalid_token(self, verify_token) -> None:
+        response = APIClient().post("/api/auth/google/", {"credential": "invalid"}, format="json")
+        self.assertEqual(response.status_code, 401)
+
+    @override_settings(GOOGLE_CLIENT_ID="google-client-id.apps.googleusercontent.com")
+    @patch("google.oauth2.id_token.verify_oauth2_token")
+    def test_google_signup_requires_policy_consent(self, verify_token) -> None:
+        verify_token.return_value = {"email": "new.google@example.com", "email_verified": True}
+        response = APIClient().post("/api/auth/google/", {"credential": "signed-google-id-token"}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(User.objects.filter(email="new.google@example.com").exists())
+
     def test_attendance_and_admin_correction_create_audit_record(self) -> None:
         client = APIClient(); client.force_authenticate(self.doctor)
         response = client.post("/api/attendance/", {"action": "CHECK_IN"}, format="json")

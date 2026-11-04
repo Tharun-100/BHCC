@@ -126,6 +126,24 @@ npm run dev
 
 ## Manual Server Deployment
 
+### Google patient sign-in
+
+Set `GOOGLE_CLIENT_ID` in `backend/.env` and the same value as
+`NEXT_PUBLIC_GOOGLE_CLIENT_ID` in `frontend/.env.local`. For Docker, set both
+variables in `.env.docker`. Restart Django and rebuild/restart Next.js after
+changing the ID; the frontend value is embedded during the build.
+
+Use a Google OAuth **Web application** client. In Google Cloud Console, add
+`https://bhaktivedantahealthcare.tech` under **Authorized JavaScript origins**.
+For local development, also add `http://localhost` and `http://localhost:3000`.
+Add any other hostname actually used to access the site separately. This popup
+ID-token flow does not require a redirect URI or a client secret.
+
+Patients can link their existing email account by signing in with the same
+verified Google email. New patients must choose Create Account and accept the
+Privacy Policy and Terms. Staff and inactive accounts cannot use this flow.
+Verify sign-in in a browser on an authorized origin before production use.
+
 ### Backend (Linux)
 
 ```bash

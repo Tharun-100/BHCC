@@ -341,8 +341,7 @@ def auth_google(request):
                 return Response({"detail": "This Google email belongs to a staff account. Please use Staff Login."}, status=status.HTTP_403_FORBIDDEN)
             user_fields = []
             if not user.is_active:
-                user.is_active = True
-                user_fields.append("is_active")
+                return Response({"detail": "This account is inactive. Please contact the clinic."}, status=status.HTTP_403_FORBIDDEN)
             if not user.email:
                 user.email = email
                 user_fields.append("email")

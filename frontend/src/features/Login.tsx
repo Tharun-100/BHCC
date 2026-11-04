@@ -189,26 +189,29 @@ const Login: React.FC = () => {
     }
   };
 
+  const googleLoginRef = React.useRef(handleGoogleLogin);
+  useEffect(() => { googleLoginRef.current = handleGoogleLogin; });
+
   const renderGoogleButton = React.useCallback(() => {
     if (!googleClientId || !googleButtonRef.current || !window.google?.accounts?.id) return;
     googleButtonRef.current.innerHTML = '';
     window.google.accounts.id.initialize({
       client_id: googleClientId,
       callback: (response: { credential?: string }) => {
-        if (response.credential) handleGoogleLogin(response.credential);
+        if (response.credential) void googleLoginRef.current(response.credential);
         else setError('Google did not return a login credential. Please try again.');
       }
     });
     window.google.accounts.id.renderButton(googleButtonRef.current, {
       theme: 'outline', size: 'large', width: 360, text: isRegistering ? 'signup_with' : 'continue_with', shape: 'pill'
     });
-  }, [googleClientId, isRegistering]);
+  }, [googleClientId, isRegistering, isResetMode]);
 
   useEffect(() => { renderGoogleButton(); }, [renderGoogleButton]);
 
   return (
     <div className="min-h-screen bg-soft-gradient flex items-center justify-center py-12 px-4 animate-in slide-in-from-bottom-4 duration-500">
-      <Script src="https://accounts.google.com/gsi/client" strategy="afterInteractive" onLoad={renderGoogleButton} />
+      {googleClientId && <Script src="https://accounts.google.com/gsi/client" strategy="afterInteractive" onReady={renderGoogleButton} onError={() => setError('Google sign-in could not load. Please try again or sign in with email.')} />}
       <div className={`${isRegistering ? 'max-w-4xl' : 'max-w-md'} w-full bg-white rounded-[2.5rem] shadow-2xl shadow-sky-100 p-8 lg:p-12 border border-gray-100 relative overflow-hidden`}>
         <div className="absolute -top-12 -right-12 w-40 h-40 bg-sky-50 rounded-full opacity-50"></div>
 
