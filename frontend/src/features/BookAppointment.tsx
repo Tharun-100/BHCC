@@ -63,7 +63,6 @@ const BookAppointment: React.FC = () => {
   const hasAppliedRequestedDepartment = React.useRef(false);
 
   const [serverSlots, setServerSlots] = useState<string[]>([]);
-  const [gatewayFee, setGatewayFee] = useState(0);
   const [totalAmount, setTotalAmount] = useState(0);
   const [offlinePaymentMessage, setOfflinePaymentMessage] = useState('');
   const [patientAppointments, setPatientAppointments] = useState<import('../types').Appointment[]>([]);
@@ -126,9 +125,7 @@ const BookAppointment: React.FC = () => {
     if (selectedDate && selectedSlot && selectedDoc?.fee) {
       const fee = eligibleFollowUp ? 0 : selectedDoc.fee;
       setSelectedFollowUpId(eligibleFollowUp?.id || '');
-      const calculatedGatewayFee = fee ? Math.ceil(fee * 0.02) : 0;
-      setGatewayFee(calculatedGatewayFee);
-      setTotalAmount(fee + calculatedGatewayFee);
+      setTotalAmount(fee);
       setStep(4);
     }
   };
@@ -170,7 +167,6 @@ const BookAppointment: React.FC = () => {
       });
 
       if (result.offlinePayment) {
-        setGatewayFee(0);
         setTotalAmount(result.amount);
         setOfflinePaymentMessage(result.message || 'Appointment booked. Please pay at the counter.');
         setIsProcessing(false);
@@ -445,12 +441,6 @@ const BookAppointment: React.FC = () => {
                       <span className="text-gray-500 font-medium">Consultation Fee</span>
                       <span className="font-medium text-gray-800">{selectedFollowUpId ? 'Free' : `Rs. ${selectedDoc?.fee}`}</span>
                     </div>
-                    {gatewayFee > 0 ? (
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-500 font-medium">Gateway Fee (2%)</span>
-                        <span className="font-medium text-gray-800">Rs. {gatewayFee}</span>
-                      </div>
-                    ) : null}
                     <div className="flex justify-between items-center pt-2 border-t border-sky-200 mt-2">
                       <span className="text-xl font-bold text-gray-900">Total Amount</span>
                       <span className="text-2xl font-extrabold text-sky-600">Rs. {totalAmount}</span>

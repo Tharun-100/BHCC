@@ -431,6 +431,24 @@ class ClinicalWorkflowTests(TestCase):
         UserProfile.objects.create(user=self.admin, role=UserRole.ADMIN, name="Admin")
         self.appointment = Appointment.objects.create(patient=self.patient, doctor=self.doctor, patient_name="Patient", doctor_name="Doctor", department="Medicine", date=date.today(), time="10:00", fee=500)
 
+    @patch.dict("os.environ", {"RAZORPAY_KEY_ID": "test-key", "RAZORPAY_KEY_SECRET": "test-secret"})
+    @patch("razorpay.Client")
+    def test_online_order_charges_consultation_fee_without_gateway_surcharge(self, gateway_client) -> None:
+        UserProfile.objects.filter(user=self.doctor).update(fee=500)
+        gateway_client.return_value.order.create.return_value = {"id": "order_test"}
+        client = APIClient()
+        client.force_authenticate(self.patient)
+        response = client.post("/api/payments/create-order/", {"appointmentData": {
+            "doctorId": self.doctor.pk, "date": date.today().isoformat(), "time": "11:00",
+        }}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["amount"], 500)
+        self.assertEqual(response.data["amountPaise"], 50000)
+        self.assertEqual(gateway_client.return_value.order.create.call_args.args[0]["amount"], 50000)
+        appointment = Appointment.objects.get(pk=response.data["orderId"])
+        self.assertEqual(appointment.gateway_fee, 0)
+        self.assertEqual(appointment.total_amount, 500)
+
     def test_patient_id_is_sequential_and_can_be_used_to_login(self) -> None:
         self.assertEqual(allocate_patient_id(self.patient_profile), "BHCC000000001")
         second = User.objects.create_user(username="second@example.com", password="safe-test-password")

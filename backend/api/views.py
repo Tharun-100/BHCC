@@ -2096,8 +2096,8 @@ def payments_create_order(request):
                 fee = 0
             elif base_fee <= 0:
                 return Response({"detail": "Valid fee is required."}, status=status.HTTP_400_BAD_REQUEST)
-            gateway_fee = int((fee * 0.02) + 0.9999) if fee else 0
-            final_amount = fee + gateway_fee
+            gateway_fee = 0
+            final_amount = fee
             department_name = appointment_data.get("department") or doctor.profile.department
             sequence, token_number = _next_appointment_token(department_name, appt_date)
             appt = Appointment.objects.create(
