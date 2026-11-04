@@ -460,6 +460,15 @@ class ClinicalWorkflowTests(TestCase):
 
     @override_settings(GOOGLE_CLIENT_ID="google-client-id.apps.googleusercontent.com")
     @patch("google.oauth2.id_token.verify_oauth2_token")
+    def test_google_login_existing_patient_returns_tokens(self, verify_token) -> None:
+        verify_token.return_value = {"email": self.patient.email, "name": "Patient", "email_verified": True}
+        response = APIClient().post("/api/auth/google/", {"credential": "signed-google-id-token"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("access", response.data)
+        self.assertEqual(User.objects.filter(email=self.patient.email).count(), 1)
+
+    @override_settings(GOOGLE_CLIENT_ID="google-client-id.apps.googleusercontent.com")
+    @patch("google.oauth2.id_token.verify_oauth2_token")
     def test_google_login_cannot_reactivate_disabled_patient(self, verify_token) -> None:
         self.patient.is_active = False
         self.patient.save(update_fields=["is_active"])

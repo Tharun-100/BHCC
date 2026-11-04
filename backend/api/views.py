@@ -334,7 +334,9 @@ def auth_google(request):
         return Response({"detail": "A verified Google email address is required."}, status=status.HTTP_401_UNAUTHORIZED)
 
     with transaction.atomic():
-        user = User.objects.select_for_update().filter(Q(username__iexact=email) | Q(email__iexact=email)).select_related("profile").first()
+        # Fetch the optional profile separately: PostgreSQL cannot lock the
+        # nullable side of the outer join produced by select_related("profile").
+        user = User.objects.select_for_update().filter(Q(username__iexact=email) | Q(email__iexact=email)).first()
         if user:
             profile = _ensure_profile(user)
             if profile.role != UserRole.PATIENT:
