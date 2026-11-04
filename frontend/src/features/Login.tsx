@@ -239,7 +239,15 @@ const Login: React.FC = () => {
           )}
 
           {!isResetMode && (
+            <div className="space-y-3">
+              {!isRegistering && googleClientId && (
+                <label className="flex items-start gap-3 rounded-2xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700">
+                  <input type="checkbox" checked={Boolean(formData.acceptPolicies)} onChange={(e) => setFormData((current) => ({ ...current, acceptPolicies: e.target.checked }))} className="mt-1 h-4 w-4" />
+                  <span>New to BHCC? To create your account with Google, I agree to the <Link className="font-bold text-sky-700 underline" href="/privacy" target="_blank">Privacy Policy</Link> and <Link className="font-bold text-sky-700 underline" href="/terms" target="_blank">Terms of Use</Link>. Existing patients can sign in without checking this box.</span>
+                </label>
+              )}
             <div className="flex justify-center min-h-[44px]">{googleClientId ? <div ref={googleButtonRef} /> : <p className="text-sm text-amber-700">Google login will be available after its client ID is configured.</p>}</div>
+            </div>
           )}
 
           {!isResetMode && (
