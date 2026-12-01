@@ -36,6 +36,7 @@ from .email_service import (
 from .models import AdminAuditLog, Appointment, AppointmentProcedure, CampRegistration, ConsentRecord, Department, DoctorAvailability, EmailOTP, Feedback, FreeCamp, LabRegistration, PayrollRecord, UserProfile, UserRole, allocate_patient_id
 from .operational_views import client_ip, record_admin_action
 from .permissions import IsAdmin, IsCounter
+from .revenue import statement_appointments
 from .serializers import (
     AppointmentSerializer,
     DepartmentSerializer,
@@ -784,6 +785,25 @@ def admin_dashboard(request):
             "updatedAt": timezone.now().isoformat(),
         }
     )
+
+
+@api_view(["GET"])
+@permission_classes([IsAdmin])
+def revenue_statement(request):
+    start = request.query_params.get("start", "")
+    end = request.query_params.get("end", "")
+    try:
+        start_date = date_type.fromisoformat(start)
+        end_date = date_type.fromisoformat(end)
+    except ValueError:
+        return Response({"detail": "Provide start and end dates in YYYY-MM-DD format."}, status=status.HTTP_400_BAD_REQUEST)
+    if start_date.isoformat() != start or end_date.isoformat() != end:
+        return Response({"detail": "Provide start and end dates in YYYY-MM-DD format."}, status=status.HTTP_400_BAD_REQUEST)
+    if start_date > end_date:
+        return Response({"detail": "The end date must be on or after the start date."}, status=status.HTTP_400_BAD_REQUEST)
+
+    appointments = statement_appointments(start_date, end_date)
+    return Response(list(appointments.values("id", "date", "patient_name", "doctor_name", "fee")))
 
 
 @api_view(["GET", "POST"])

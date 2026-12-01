@@ -109,6 +109,22 @@ export const listAllAppointments = async (): Promise<Appointment[]> => {
   return apiFetch<Appointment[]>('/api/appointments/', { method: 'GET', authToken: token });
 };
 
+export interface RevenueStatementRow {
+  id: number;
+  date: string;
+  patient_name: string;
+  doctor_name: string;
+  fee: number;
+}
+
+export const listRevenueStatement = async (period: { start: string; end: string }): Promise<RevenueStatementRow[]> => {
+  const token = authTokenOrThrow();
+  return apiFetch<RevenueStatementRow[]>(`/api/admin/revenue-statement/?${new URLSearchParams(period)}`, {
+    method: 'GET',
+    authToken: token,
+  });
+};
+
 export interface AdminDashboardSummary {
   totalPatients: number;
   appointmentsToday: number;

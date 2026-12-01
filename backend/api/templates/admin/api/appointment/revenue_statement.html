@@ -1,0 +1,28 @@
+{% extends "admin/base_site.html" %}
+
+{% block breadcrumbs %}
+  <div class="breadcrumbs">
+    <a href="{% url 'admin:index' %}">Home</a> &rsaquo;
+    <a href="{% url 'admin:api_appointment_changelist' %}">Appointments</a> &rsaquo;
+    Revenue statement
+  </div>
+{% endblock %}
+
+{% block content %}
+  <form method="get">
+    {{ form.as_p }}
+    <p><input type="submit" value="Apply"></p>
+  </form>
+  {% if download_query %}
+    <div class="module">
+      <table>
+        <tbody>
+          <tr><th scope="row">Total transactions</th><td>{{ transactions }}</td></tr>
+          <tr><th scope="row">Clinic revenue</th><td>₹{{ revenue|floatformat:2 }}</td></tr>
+          <tr><th scope="row">Average ticket size</th><td>₹{{ average_ticket|floatformat:2 }}</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <a class="button" href="?{{ download_query }}">Download statement CSV</a>
+  {% endif %}
+{% endblock %}

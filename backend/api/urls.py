@@ -76,6 +76,7 @@ urlpatterns = [
     path("admin/staff-accounts/", views.admin_staff_accounts),
     path("admin/dashboard", views.admin_dashboard),
     path("admin/dashboard/", views.admin_dashboard),
+    path("admin/revenue-statement/", views.revenue_statement),
     # Browser-facing aliases. Some privacy/security extensions block requests
     # containing an /admin/ path even though these endpoints use JWT + IsAdmin.
     path("management/create-doctor/", views.admin_create_doctor),
