@@ -263,12 +263,21 @@ class LabRegistrationSerializer(serializers.ModelSerializer):
     departmentName = serializers.CharField(source="department.name", read_only=True, allow_null=True)
     tokenNumber = serializers.CharField(source="token_number", read_only=True)
     isFreeCamp = serializers.BooleanField(source="is_free_camp", read_only=True)
+    campAppointment = serializers.SerializerMethodField()
+
+    def get_campAppointment(self, obj):
+        appointment = getattr(getattr(obj, "camp_registration", None), "appointment", None)
+        if appointment:
+            return {"doctor": appointment.doctor_name, "date": appointment.date,
+                    "time": appointment.time, "token": appointment.token_number,
+                    "status": appointment.status}
+
     campId = serializers.CharField(source="camp_registration.camp_id", read_only=True, allow_null=True)
     campName = serializers.CharField(source="camp_registration.camp.name", read_only=True, allow_null=True)
 
     class Meta:
         model = LabRegistration
-        fields = ["id", "name", "age", "gender", "phoneNo", "address", "nativePlace", "patientId", "patientUserId", "departmentId", "departmentName", "tokenNumber", "isFreeCamp", "campId", "campName", "fee", "time", "createdAt"]
+        fields = ["id", "name", "age", "gender", "phoneNo", "address", "nativePlace", "patientId", "patientUserId", "departmentId", "departmentName", "tokenNumber", "isFreeCamp", "campId", "campName", "campAppointment", "fee", "time", "createdAt"]
 
     def get_time(self, obj: LabRegistration) -> str:
         return obj.created_at.astimezone().strftime("%I:%M %p")

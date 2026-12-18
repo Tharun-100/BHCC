@@ -350,6 +350,36 @@ class ClinicOperationsTests(TestCase):
         self.assertEqual(row.status, PayrollRecord.Status.PAID)
         self.assertEqual(row.confirmed_by, self.admin)
 
+    def test_camp_sessions_and_print_data(self):
+        client = APIClient()
+        client.force_authenticate(self.admin)
+        day = (date.today() + timedelta(days=3)).isoformat()
+        session = dict(doctorId=str(self.doctor.pk), start="10:00", end="10:30", interval=15)
+        data = dict(name="Dental camp", date=day, departmentIds=[str(self.department.pk)],
+                    doctorSchedule=[session])
+        result = client.post("/api/free-camps/", data, format="json")
+        self.assertEqual(result.status_code, 201, result.data)
+        pk = result.data["id"]
+        url = f"/api/free-camps/{pk}/"
+        self.assertEqual(client.patch(url, {"doctorSchedule": [session, session]}, format="json").status_code, 400)
+        self.assertEqual(client.patch(url, {"status": "OPEN"}, format="json").status_code, 200)
+        counter = APIClient()
+        counter.force_authenticate(self.counter)
+        query = f"/api/availability/?doctor_id={self.doctor.pk}&date={day}&camp_id={pk}"
+        self.assertEqual(counter.get(query).data["slots"], ["10:00", "10:15"])
+        patient = dict(name="Camp Patient", phoneNo="9903554605", address="Newtown", age=28,
+                       gender="FEMALE", departmentId=str(self.department.pk), campId=pk,
+                       doctorId=str(self.doctor.pk), time="10:30", isFreeCamp=True)
+        self.assertEqual(counter.post("/api/registrations/", patient, format="json").status_code, 400)
+        patient["time"] = "10:15"
+        receipt = counter.post("/api/registrations/", patient, format="json")
+        self.assertEqual(receipt.status_code, 201, receipt.data)
+        self.assertEqual(receipt.data["campAppointment"]["time"], "10:15")
+        self.assertEqual(counter.get(query).data["slots"], ["10:00"])
+        self.assertEqual(client.get(url).data[0]["campAppointment"], receipt.data["campAppointment"])
+        self.assertEqual(counter.get(url).status_code, 403)
+        self.assertEqual(client.patch(url, {"doctorSchedule": []}, format="json").status_code, 409)
+
     def test_admin_selects_departments_and_counter_receipt_has_minimal_fields(self):
         admin_client = APIClient(); admin_client.force_authenticate(self.admin)
         response = admin_client.post("/api/free-camps/", {"name":"Community Camp", "date":(date.today()+timedelta(days=1)).isoformat(), "departmentIds":[str(self.department.id)]}, format="json")

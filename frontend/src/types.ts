@@ -217,6 +217,7 @@ export interface LabRegistration {
   isFreeCamp: boolean;
   campId?: string | null;
   campName?: string | null;
+  campAppointment?: { doctor: string; date: string; time: string; token: string; status: string } | null;
   time: string;
   fee: number;
   createdAt: string;
@@ -238,7 +239,15 @@ export interface PayrollRecord {
   confirmedAt?: string | null;
 }
 
+export interface CampSession {
+  doctorId: string;
+  start: string;
+  end: string;
+  interval: number;
+}
+
 export interface FreeCamp {
+  doctorSchedule: CampSession[];
   id: string;
   name: string;
   date: string;

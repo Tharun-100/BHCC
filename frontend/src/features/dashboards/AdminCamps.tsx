@@ -1,11 +1,12 @@
 'use client';
 
 import React from 'react';
-import { Department, FreeCamp } from '@/types';
-import { createFreeCamp, deleteFreeCamp, listDepartments, listFreeCamps, updateFreeCamp } from '@/services/clinicService';
+import { CampSchedule, ScheduleEditor } from './CampSchedule';
+import { Department, FreeCamp, User } from '@/types';
+import { campRoster, listDoctors, createFreeCamp, deleteFreeCamp, listDepartments, listFreeCamps, updateFreeCamp } from '@/services/clinicService';
 
-type CampForm = { name: string; date: string; location: string; capacity: string; departmentIds: string[] };
-const emptyForm: CampForm = { name: '', date: '', location: 'Bhaktivedanta Health Care Center', capacity: '', departmentIds: [] };
+type CampForm = { name: string; date: string; location: string; capacity: string; doctorSchedule: FreeCamp["doctorSchedule"]; departmentIds: string[] };
+const emptyForm: CampForm = { name: '', date: '', location: 'Bhaktivedanta Health Care Center', capacity: '', doctorSchedule: [], departmentIds: [] };
 
 function DepartmentChoices({ departments, selected, onChange }: { departments: Department[]; selected: string[]; onChange: (ids: string[]) => void }) {
   const toggle = (id: string) => onChange(selected.includes(id) ? selected.filter((value) => value !== id) : [...selected, id]);
@@ -13,6 +14,7 @@ function DepartmentChoices({ departments, selected, onChange }: { departments: D
 }
 
 export default function AdminCamps() {
+  const [doctors, setDoctors] = React.useState<User[]>([]);
   const [departments, setDepartments] = React.useState<Department[]>([]);
   const [camps, setCamps] = React.useState<FreeCamp[]>([]);
   const [message, setMessage] = React.useState('');
@@ -20,7 +22,8 @@ export default function AdminCamps() {
   const [form, setForm] = React.useState<CampForm>(emptyForm);
   const [campEdit, setCampEdit] = React.useState<CampForm>(emptyForm);
 
-  const load = () => Promise.all([listDepartments(), listFreeCamps()]).then(([departmentData, campData]) => {
+  const load = () => Promise.all([listDepartments(), listFreeCamps(), listDoctors()]).then(([departmentData, campData, doctorData]) => {
+    setDoctors(doctorData);
     setDepartments(departmentData);
     setCamps(campData);
   });
@@ -44,7 +47,7 @@ export default function AdminCamps() {
 
   const startCampEdit = (camp: FreeCamp) => {
     setEditingCampId(camp.id);
-    setCampEdit({ name: camp.name, date: camp.date, location: camp.location, capacity: camp.capacity == null ? '' : String(camp.capacity), departmentIds: camp.departments.map((department) => department.id) });
+    setCampEdit({ doctorSchedule: camp.doctorSchedule, name: camp.name, date: camp.date, location: camp.location, capacity: camp.capacity == null ? '' : String(camp.capacity), departmentIds: camp.departments.map((department) => department.id) });
     setMessage('');
   };
 
@@ -54,11 +57,47 @@ export default function AdminCamps() {
     if (!campEdit.departmentIds.length) return setMessage('Select at least one department for the camp.');
     if (capacity !== null && (!Number.isInteger(capacity) || capacity < Math.max(1, camp.registrationCount))) return setMessage(`Camp capacity must be at least ${Math.max(1, camp.registrationCount)}, or empty for unlimited.`);
     try {
-      await updateFreeCamp(camp.id, { name: campEdit.name.trim(), date: campEdit.date, location: campEdit.location.trim(), capacity, departmentIds: campEdit.departmentIds });
+      await updateFreeCamp(camp.id, { name: campEdit.name.trim(), date: campEdit.date, location: campEdit.location.trim(), capacity, departmentIds: campEdit.departmentIds, doctorSchedule: campEdit.doctorSchedule });
       await load();
       setEditingCampId(null);
       setMessage('Camp details updated successfully.');
     } catch (error: any) { setMessage(error?.message || 'Could not update camp.'); }
+  };
+
+  const printRoster = async (camp: FreeCamp) => {
+    const popup = window.open('', '_blank');
+    if (!popup) return setMessage('Allow pop-ups to print the camp roster.');
+    try {
+      const rows = await campRoster(camp.id);
+      const doc = popup.document;
+      doc.title = camp.name;
+      const style = doc.createElement('style');
+      style.textContent = 'body{font:14px sans-serif}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:6px;text-align:left}tr{break-inside:avoid}';
+      doc.head.append(style);
+      const title = doc.createElement('h2');
+      title.textContent = camp.name;
+      const table = doc.createElement('table');
+      doc.body.append(title, `${camp.date} | ${camp.location} | ${rows.length} registrations`, table);
+      const header = table.createTHead().insertRow();
+      for (const label of ['Patient ID', 'Name', 'Department', 'Registration token', 'Doctor', 'Time', 'Appointment token', 'Status']) {
+        const th = doc.createElement('th');
+        th.textContent = label;
+        header.append(th);
+      }
+      const body = table.createTBody();
+      for (const row of rows) {
+        const appt = row.campAppointment;
+        const tr = body.insertRow();
+        for (const value of [row.patientId, row.name, row.departmentName, row.tokenNumber,
+          appt?.doctor, appt?.time, appt?.token, appt?.status || 'Registered only']) {
+          tr.insertCell().textContent = value || '-';
+        }
+      }
+      popup.print();
+    } catch {
+      popup.close();
+      setMessage('Could not print the camp roster.');
+    }
   };
 
   const removeCamp = async (camp: FreeCamp) => {
@@ -91,6 +130,7 @@ export default function AdminCamps() {
       <input required placeholder="Location" value={form.location} onChange={(event) => setForm({ ...form, location: event.target.value })} className="w-full rounded-xl border p-3" />
       <input type="number" min="1" placeholder="Total camp capacity (optional)" value={form.capacity} onChange={(event) => setForm({ ...form, capacity: event.target.value })} className="w-full rounded-xl border p-3" />
       <DepartmentChoices departments={departments} selected={form.departmentIds} onChange={(departmentIds) => setForm({ ...form, departmentIds })} />
+      <ScheduleEditor doctors={doctors} sessions={form.doctorSchedule} onChange={doctorSchedule => setForm({ ...form, doctorSchedule })} />
       <button className="w-full rounded-xl bg-sky-600 py-3 font-bold text-white">Create camp</button>
     </form>
 
@@ -98,6 +138,7 @@ export default function AdminCamps() {
       <div className="flex flex-wrap justify-between gap-4">
         <div><h2 className="text-xl font-bold">{camp.name}</h2><p className="text-gray-500">{camp.date} · {camp.location} · {camp.status}</p><p className="mt-1 text-lg font-black text-sky-700">{camp.registrationCount}{camp.capacity ? ` / ${camp.capacity}` : ''} patients registered</p></div>
         <div className="flex flex-wrap gap-2">
+          <button type="button" className="rounded-lg border px-3 py-2 text-sm font-bold" onClick={() => printRoster(camp)}>Print registrations and appointments</button>
           <button type="button" onClick={() => startCampEdit(camp)} className="rounded-lg border border-sky-200 px-3 py-2 text-sm font-bold text-sky-700">Edit camp</button>
           {camp.status !== 'OPEN' && <button type="button" onClick={() => setStatus(camp, 'OPEN')} className="rounded-lg bg-green-600 px-3 py-2 text-sm font-bold text-white">Open</button>}
           {camp.status !== 'CLOSED' && <button type="button" onClick={() => setStatus(camp, 'CLOSED')} className="rounded-lg border px-3 py-2 text-sm font-bold">Close</button>}
@@ -105,6 +146,7 @@ export default function AdminCamps() {
           <button type="button" onClick={() => removeCamp(camp)} className="rounded-lg border border-red-300 px-3 py-2 text-sm font-bold text-red-700">Delete</button>
         </div>
       </div>
+      <CampSchedule doctors={doctors} sessions={camp.doctorSchedule} />
       <div className="mt-5"><h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-gray-500">Department-wise patients</h3><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{camp.departmentStats.map((row) => <div key={row.departmentId} className="flex items-center justify-between rounded-xl bg-gray-50 px-4 py-3"><span className="font-semibold">{row.departmentName}</span><span className="rounded-full bg-sky-100 px-3 py-1 font-black text-sky-800">{row.patientCount}</span></div>)}{camp.departmentStats.length === 0 && <p className="text-sm text-gray-400">No departments selected.</p>}</div></div>
       {editingCampId === camp.id && <div className="mt-4 grid gap-3 rounded-2xl border border-sky-200 bg-sky-50 p-4 md:grid-cols-2">
         <label className="text-sm font-semibold">Camp name<input value={campEdit.name} onChange={(event) => setCampEdit({ ...campEdit, name: event.target.value })} className="mt-1 w-full rounded-lg border p-2" /></label>
@@ -112,6 +154,7 @@ export default function AdminCamps() {
         <label className="text-sm font-semibold">Location<input value={campEdit.location} onChange={(event) => setCampEdit({ ...campEdit, location: event.target.value })} className="mt-1 w-full rounded-lg border p-2" /></label>
         <label className="text-sm font-semibold">Total capacity<input type="number" min={Math.max(1, camp.registrationCount)} placeholder="Empty means unlimited" value={campEdit.capacity} onChange={(event) => setCampEdit({ ...campEdit, capacity: event.target.value })} className="mt-1 w-full rounded-lg border p-2" /></label>
         <div className="md:col-span-2"><DepartmentChoices departments={departments} selected={campEdit.departmentIds} onChange={(departmentIds) => setCampEdit({ ...campEdit, departmentIds })} /></div>
+        <ScheduleEditor doctors={doctors} sessions={campEdit.doctorSchedule} onChange={doctorSchedule => setCampEdit({ ...campEdit, doctorSchedule })} />
         <div className="flex gap-2 md:col-span-2"><button type="button" onClick={() => saveCamp(camp)} className="rounded-lg bg-sky-700 px-3 py-2 text-sm font-bold text-white">Save camp</button><button type="button" onClick={() => setEditingCampId(null)} className="rounded-lg border bg-white px-3 py-2 text-sm font-bold">Cancel editing</button></div>
       </div>}
     </article>)}</div>

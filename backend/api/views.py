@@ -33,6 +33,7 @@ from .email_service import (
     send_staff_login_otp,
     send_verification_email,
 )
+from .camp_schedule import slots as camp_slots, validate_schedule
 from .models import AdminAuditLog, Appointment, AppointmentProcedure, CampRegistration, ConsentRecord, Department, DoctorAvailability, EmailOTP, Feedback, FreeCamp, LabRegistration, PayrollRecord, UserProfile, UserRole, allocate_patient_id
 from .operational_views import client_ip, record_admin_action
 from .permissions import IsAdmin, IsCounter
@@ -1365,7 +1366,11 @@ def availability(request):
             return Response({"detail": "doctor_id and date are required."}, status=status.HTTP_400_BAD_REQUEST)
         doctor = get_object_or_404(User.objects.select_related("profile"), pk=int(doctor_id), profile__role=UserRole.DOCTOR, is_active=True)
         obj = DoctorAvailability.objects.filter(doctor=doctor, date=date_str).first()
-        if obj:
+        camp_id = request.query_params.get("camp_id")
+        camp = get_object_or_404(FreeCamp, pk=camp_id, date=date_str, status=FreeCamp.Status.OPEN) if camp_id else None
+        if camp and camp.doctor_schedule:
+            configured_slots = list(camp_slots(camp.doctor_schedule, doctor.pk))
+        elif obj:
             configured_slots = list(obj.slots or [])
         else:
             try:
@@ -1475,7 +1480,7 @@ def feedback(request):
 @permission_classes([IsAuthenticated, IsCounter])
 def registrations(request):
     if request.method == "GET":
-        rows = LabRegistration.objects.select_related("patient__profile", "department", "camp_registration__camp").order_by("-created_at")[:200]
+        rows = LabRegistration.objects.select_related("patient__profile", "department", "camp_registration__camp", "camp_registration__appointment").order_by("-created_at")[:200]
         return Response(LabRegistrationSerializer(rows, many=True).data)
 
     name = (request.data.get("name") or "").strip()
@@ -1514,6 +1519,11 @@ def registrations(request):
             if doctor.profile.department.casefold() != department.name.casefold():
                 return Response({"detail": "Select a doctor from the chosen department."}, status=status.HTTP_400_BAD_REQUEST)
             camp_time = str(request.data.get("time") or "").strip()
+            if camp.doctor_schedule and (
+                camp_time not in camp_slots(camp.doctor_schedule, doctor.pk)
+                or (camp.date == today and camp_time <= timezone.localtime().strftime("%H:%M"))
+            ):
+                return Response({"detail": "Choose an upcoming time from the camp schedule."}, status=400)
             if not camp_time:
                 return Response({"detail": "Select a doctor appointment time for the camp."}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1645,6 +1655,7 @@ def patient_lookup(request):
 
 @api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
+@transaction.atomic
 def free_camps(request):
     role = getattr(getattr(request.user, "profile", None), "role", None)
     if role not in {UserRole.ADMIN, UserRole.COUNTER}:
@@ -1657,13 +1668,16 @@ def free_camps(request):
         department_ids = request.data.get("departmentIds") or []
         if not name or not camp_date:
             return Response({"detail": "Camp name and date are required."}, status=status.HTTP_400_BAD_REQUEST)
+        departments = Department.objects.filter(pk__in=department_ids)
+        schedule = validate_schedule(request.data.get("doctorSchedule", []), departments)
         camp = FreeCamp.objects.create(
+            doctor_schedule=schedule,
             name=name, date=camp_date,
             location=(request.data.get("location") or "Bhaktivedanta Health Care Center").strip(),
             capacity=request.data.get("capacity") or None, created_by=request.user,
         )
         if department_ids:
-            camp.departments.set(Department.objects.filter(pk__in=department_ids))
+            camp.departments.set(departments)
         return Response({"id": str(camp.id)}, status=status.HTTP_201_CREATED)
     rows = FreeCamp.objects.prefetch_related("departments").order_by("-date")
     if role == UserRole.COUNTER:
@@ -1676,16 +1690,23 @@ def free_camps(request):
             "id": str(row.id), "name": row.name, "date": row.date, "location": row.location,
             "capacity": row.capacity, "isActive": row.is_active, "status": row.status,
             "registrationCount": sum(department_counts.values()),
+            "doctorSchedule": row.doctor_schedule,
             "departments": DepartmentSerializer(camp_departments, many=True).data,
             "departmentStats": [{"departmentId": str(department.id), "departmentName": department.name, "patientCount": department_counts.get(department.id, 0)} for department in camp_departments],
         })
     return Response(output)
 
 
-@api_view(["PATCH", "DELETE"])
+@api_view(["GET", "PATCH", "DELETE"])
 @permission_classes([IsAuthenticated, IsAdmin])
+@transaction.atomic
 def free_camp_detail(request, pk: int):
-    camp = get_object_or_404(FreeCamp, pk=pk)
+    camp = get_object_or_404(FreeCamp.objects.select_for_update(), pk=pk)
+    if request.method == "GET":
+        rows = LabRegistration.objects.filter(camp_registration__camp=camp).select_related(
+            "patient__profile", "department", "camp_registration__camp", "camp_registration__appointment"
+        ).order_by("camp_registration__appointment__time", "id")
+        return Response(LabRegistrationSerializer(rows, many=True).data)
     if request.method == "DELETE":
         if camp.registrations.exists():
             return Response({"detail": "A camp with registered patients cannot be permanently deleted. Cancel or close it instead so patient records remain available."}, status=status.HTTP_409_CONFLICT)
@@ -1698,6 +1719,8 @@ def free_camp_detail(request, pk: int):
                 return Response({"detail": f"Camp {field} is required."}, status=status.HTTP_400_BAD_REQUEST)
             setattr(camp, field, value)
     if "date" in request.data:
+        if str(camp.date) != request.data["date"] and camp.registrations.filter(appointment__isnull=False).exists():
+            return Response({"detail": "A camp with appointments cannot change dates."}, status=409)
         camp.date = request.data["date"]
     if "capacity" in request.data:
         capacity = request.data["capacity"] or None
@@ -1720,12 +1743,23 @@ def free_camp_detail(request, pk: int):
         selected_department_ids = set(departments.values_list("id", flat=True))
         if not used_department_ids.issubset(selected_department_ids):
             return Response({"detail": "A department with registered patients cannot be removed from this camp."}, status=status.HTTP_409_CONFLICT)
-        camp.departments.set(departments)
+    if "doctorSchedule" in request.data or "departmentIds" in request.data:
+        schedule = validate_schedule(request.data.get("doctorSchedule", camp.doctor_schedule),
+                                     departments if "departmentIds" in request.data else camp.departments.all())
+        if schedule != camp.doctor_schedule:
+            bookings = camp.registrations.filter(appointment__isnull=False).exclude(
+                appointment__status__in=[Appointment.Status.CANCELLED, Appointment.Status.NO_SHOW, Appointment.Status.RESCHEDULED]
+            ).values_list("appointment__doctor_id", "appointment__time")
+            if any(time not in camp_slots(schedule, doctor) for doctor, time in bookings):
+                return Response({"detail": "Keep all booked appointment times in the schedule."}, status=409)
+        camp.doctor_schedule = schedule
     if "status" in request.data:
         if request.data["status"] not in {value for value, _ in FreeCamp.Status.choices}:
             return Response({"detail": "Invalid camp status."}, status=status.HTTP_400_BAD_REQUEST)
         camp.status = request.data["status"]
         camp.is_active = camp.status in {FreeCamp.Status.DRAFT, FreeCamp.Status.OPEN}
+    if "departmentIds" in request.data:
+        camp.departments.set(departments)
     camp.save()
     return Response({"ok": True})
 

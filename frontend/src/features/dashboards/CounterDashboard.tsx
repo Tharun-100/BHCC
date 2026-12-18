@@ -1,4 +1,5 @@
 import ProcedureEditor from '../../components/ProcedureEditor';
+import { CampSchedule } from "./CampSchedule";
 import React from "react";
 import Link from "next/link";
 import {
@@ -184,23 +185,23 @@ const CounterDashboard: React.FC<{ user: User }> = () => {
     load().catch(() => setMessage("Unable to load counter registration data."));
   }, []);
   const camp = camps.find((row) => row.id === form.campId);
+  const scheduled = camp?.doctorSchedule || [];
+  const eligible = doctors.filter(d => !scheduled.length || scheduled.some(s => s.doctorId === d.id));
   const availableDepartments = form.isFreeCamp
-    ? camp?.departments || []
+    ? (camp?.departments || []).filter(dep => !scheduled.length || eligible.some(d => d.department?.toLowerCase() === dep.name.toLowerCase()))
     : departments;
-  const campDoctors = doctors.filter(
-    (doctor) =>
-      doctor.department ===
-      availableDepartments.find(
-        (department) => department.id === form.departmentId,
-      )?.name,
-  );
+  const selectedDepartment = availableDepartments.find(d => d.id === form.departmentId);
+  const campDoctors = eligible.filter(d => selectedDepartment && d.department?.toLowerCase() === selectedDepartment.name.toLowerCase());
   React.useEffect(() => {
-    if (form.isFreeCamp && form.doctorId && camp?.date)
-      getDoctorAvailability(form.doctorId, camp.date)
-        .then(setCampSlots)
-        .catch(() => setCampSlots([]));
-    else setCampSlots([]);
-  }, [form.isFreeCamp, form.doctorId, camp?.date]);
+    let current = true;
+    setCampSlots([]);
+    if (form.isFreeCamp && form.doctorId && camp) {
+      getDoctorAvailability(form.doctorId, camp.date, camp.id)
+        .then(rows => { if (current) setCampSlots(rows); })
+        .catch(() => { if (current) setMessage("Unable to load appointment times."); });
+    }
+    return () => { current = false; };
+  }, [form.isFreeCamp, form.doctorId, camp]);
 
   const lookup = async () => {
     setMessage("");
@@ -281,7 +282,13 @@ const CounterDashboard: React.FC<{ user: User }> = () => {
       ["Mobile :", receipt.phoneNo],
       ["Patient ID :", receipt.patientId],
       ["Department :", receipt.departmentName],
-      ["Department Token :", receipt.tokenNumber],
+      ["Registration token", receipt.tokenNumber],
+      ...(receipt.campAppointment ? [
+        ["Doctor", receipt.campAppointment.doctor],
+        ["Appointment", receipt.campAppointment.date + " " + receipt.campAppointment.time],
+        ["Status", receipt.campAppointment.status],
+        ["Appointment token", receipt.campAppointment.token],
+      ] : []),
     ];
     printWindow.document
       .write(`<!doctype html><html><head><meta charset="UTF-8"><title>Camp receipt</title><style>
@@ -901,7 +908,7 @@ const CounterDashboard: React.FC<{ user: User }> = () => {
                   onChange={(event) =>
                     setForm({
                       ...form,
-                      campId: event.target.value,
+                      campId: event.target.value, doctorId: "", time: "",
                       departmentId: "",
                     })
                   }
@@ -916,6 +923,7 @@ const CounterDashboard: React.FC<{ user: User }> = () => {
                 </select>
               </label>
             )}
+            {form.isFreeCamp && <CampSchedule doctors={doctors} sessions={scheduled} />}
             <label className="block text-sm font-bold">
               <Required>Name</Required>
               <input

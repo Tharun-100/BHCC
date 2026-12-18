@@ -275,10 +275,10 @@ export const upsertDoctorAvailability = async (doctorId: string, date: string, s
   });
 };
 
-export const getDoctorAvailability = async (doctorId: string, date: string): Promise<string[]> => {
+export const getDoctorAvailability = async (doctorId: string, date: string, campId?: string): Promise<string[]> => {
   const token = authTokenOrThrow();
   const data = await apiFetch<{ slots: string[] }>(
-    `/api/availability/?doctor_id=${encodeURIComponent(doctorId)}&date=${encodeURIComponent(date)}`,
+    `/api/availability/?doctor_id=${encodeURIComponent(doctorId)}&date=${encodeURIComponent(date)}${campId ? `&camp_id=${encodeURIComponent(campId)}` : ""}`,
     { method: 'GET', authToken: token }
   );
   return data.slots || [];
@@ -336,13 +336,16 @@ export const listFreeCamps = async (): Promise<FreeCamp[]> => {
   return apiFetch<FreeCamp[]>('/api/free-camps/', { method: 'GET', authToken: token });
 };
 
-export const createFreeCamp = async (payload: {name:string; date:string; location:string; capacity?:number; departmentIds:string[]}): Promise<string> => {
+export const campRoster = (id: string) =>
+  apiFetch<LabRegistration[]>(`/api/free-camps/${id}/`, { method: 'GET', authToken: authTokenOrThrow() });
+
+export const createFreeCamp = async (payload: {name:string; date:string; location:string; capacity?:number; departmentIds:string[];doctorSchedule?:FreeCamp['doctorSchedule']}): Promise<string> => {
   const token = authTokenOrThrow();
   const result = await apiFetch<{id:string}>('/api/free-camps/', {method:'POST', authToken:token, body:JSON.stringify(payload)});
   return result.id;
 };
 
-export const updateFreeCamp = async (id:string, payload:Partial<{name:string;date:string;location:string;capacity:number|null;status:FreeCamp['status'];departmentIds:string[]}>):Promise<void> => {const token=authTokenOrThrow();await apiFetch(`/api/free-camps/${id}/`,{method:'PATCH',authToken:token,body:JSON.stringify(payload)});};
+export const updateFreeCamp = async (id:string, payload:Partial<{name:string;date:string;location:string;capacity:number|null;status:FreeCamp['status'];departmentIds:string[];doctorSchedule?:FreeCamp['doctorSchedule']}>):Promise<void> => {const token=authTokenOrThrow();await apiFetch(`/api/free-camps/${id}/`,{method:'PATCH',authToken:token,body:JSON.stringify(payload)});};
 export const deleteFreeCamp = async (id:string):Promise<void> => {const token=authTokenOrThrow();await apiFetch(`/api/free-camps/${id}/`,{method:'DELETE',authToken:token});};
 export const lookupPatientsByPhone = async(phone:string,name=''):Promise<PatientLookupResult[]>=>{const token=authTokenOrThrow();return apiFetch(`/api/registrations/patient-lookup/?phone=${encodeURIComponent(phone)}&name=${encodeURIComponent(name)}`,{method:'GET',authToken:token});};
 export const searchExistingPatients = async(query:string):Promise<PatientLookupResult[]>=>{const token=authTokenOrThrow();return apiFetch(`/api/registrations/patient-lookup/?q=${encodeURIComponent(query)}`,{method:'GET',authToken:token});};

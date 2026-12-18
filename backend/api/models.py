@@ -237,6 +237,7 @@ class LabRegistration(models.Model):
 
 
 class FreeCamp(models.Model):
+    doctor_schedule = models.JSONField(default=list, blank=True)
     class Status(models.TextChoices):
         DRAFT = "DRAFT", "Draft"
         OPEN = "OPEN", "Open for registration"
