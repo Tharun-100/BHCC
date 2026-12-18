@@ -1,5 +1,4 @@
 import ProcedureEditor from '../../components/ProcedureEditor';
-import { CampSchedule } from "./CampSchedule";
 import React from "react";
 import Link from "next/link";
 import {
@@ -56,8 +55,6 @@ const emptyForm = {
   nativePlace: "",
   departmentId: "",
   campId: "",
-  doctorId: "",
-  time: "",
   existingPatientId: "",
   createSeparatePatient: false,
   isFreeCamp: true,
@@ -141,7 +138,6 @@ const CounterDashboard: React.FC<{ user: User }> = () => {
   const [selectedBookingPatient, setSelectedBookingPatient] =
     React.useState<PatientLookupResult | null>(null);
   const [slots, setSlots] = React.useState<string[]>([]);
-  const [campSlots, setCampSlots] = React.useState<string[]>([]);
   const [matches, setMatches] = React.useState<PatientLookupResult[]>([]);
   const [form, setForm] = React.useState(emptyForm);
   const [receipt, setReceipt] = React.useState<LabRegistration | null>(null);
@@ -185,23 +181,7 @@ const CounterDashboard: React.FC<{ user: User }> = () => {
     load().catch(() => setMessage("Unable to load counter registration data."));
   }, []);
   const camp = camps.find((row) => row.id === form.campId);
-  const scheduled = camp?.doctorSchedule || [];
-  const eligible = doctors.filter(d => !scheduled.length || scheduled.some(s => s.doctorId === d.id));
-  const availableDepartments = form.isFreeCamp
-    ? (camp?.departments || []).filter(dep => !scheduled.length || eligible.some(d => d.department?.toLowerCase() === dep.name.toLowerCase()))
-    : departments;
-  const selectedDepartment = availableDepartments.find(d => d.id === form.departmentId);
-  const campDoctors = eligible.filter(d => selectedDepartment && d.department?.toLowerCase() === selectedDepartment.name.toLowerCase());
-  React.useEffect(() => {
-    let current = true;
-    setCampSlots([]);
-    if (form.isFreeCamp && form.doctorId && camp) {
-      getDoctorAvailability(form.doctorId, camp.date, camp.id)
-        .then(rows => { if (current) setCampSlots(rows); })
-        .catch(() => { if (current) setMessage("Unable to load appointment times."); });
-    }
-    return () => { current = false; };
-  }, [form.isFreeCamp, form.doctorId, camp]);
+  const availableDepartments = form.isFreeCamp ? camp?.departments || [] : departments;
 
   const lookup = async () => {
     setMessage("");
@@ -278,6 +258,8 @@ const CounterDashboard: React.FC<{ user: User }> = () => {
       return;
     }
     const rows = [
+      ...(receipt.campDate ? [["Camp date", receipt.campDate]] : []),
+      ...(receipt.campStart && receipt.campEnd ? [["Hours", receipt.campStart + " - " + receipt.campEnd]] : []),
       ["Patient Name :", receipt.name],
       ["Mobile :", receipt.phoneNo],
       ["Patient ID :", receipt.patientId],
@@ -908,7 +890,7 @@ const CounterDashboard: React.FC<{ user: User }> = () => {
                   onChange={(event) =>
                     setForm({
                       ...form,
-                      campId: event.target.value, doctorId: "", time: "",
+                      campId: event.target.value,
                       departmentId: "",
                     })
                   }
@@ -917,13 +899,13 @@ const CounterDashboard: React.FC<{ user: User }> = () => {
                   <option value="">Select open camp</option>
                   {camps.map((row) => (
                     <option key={row.id} value={row.id}>
-                      {row.name} — {row.date}
+                      {row.name} — {row.date} {row.startTime && `${row.startTime} - ${row.endTime}`}
                     </option>
                   ))}
                 </select>
               </label>
             )}
-            {form.isFreeCamp && <CampSchedule doctors={doctors} sessions={scheduled} />}
+
             <label className="block text-sm font-bold">
               <Required>Name</Required>
               <input
@@ -1165,8 +1147,6 @@ const CounterDashboard: React.FC<{ user: User }> = () => {
                   setForm({
                     ...form,
                     departmentId: event.target.value,
-                    doctorId: "",
-                    time: "",
                   })
                 }
                 disabled={form.isFreeCamp && !camp}
@@ -1180,48 +1160,6 @@ const CounterDashboard: React.FC<{ user: User }> = () => {
                 ))}
               </select>
             </label>
-            {form.isFreeCamp && (
-              <>
-                <label className="block text-sm font-bold">
-                  <Required>Doctor</Required>
-                  <select
-                    required
-                    value={form.doctorId}
-                    onChange={(event) =>
-                      setForm({
-                        ...form,
-                        doctorId: event.target.value,
-                        time: "",
-                      })
-                    }
-                    className="mt-1 w-full rounded-xl border p-3"
-                  >
-                    <option value="">Select camp doctor</option>
-                    {campDoctors.map((doctor) => (
-                      <option key={doctor.id} value={doctor.id}>
-                        {doctor.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block text-sm font-bold">
-                  <Required>Appointment time</Required>
-                  <select
-                    required
-                    value={form.time}
-                    onChange={(event) =>
-                      setForm({ ...form, time: event.target.value })
-                    }
-                    className="mt-1 w-full rounded-xl border p-3"
-                  >
-                    <option value="">Select available slot</option>
-                    {campSlots.map((slot) => (
-                      <option key={slot}>{slot}</option>
-                    ))}
-                  </select>
-                </label>
-              </>
-            )}
             {message && (
               <p className="rounded-xl bg-sky-50 p-3 text-sm text-sky-800">
                 {message}

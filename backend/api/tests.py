@@ -350,54 +350,35 @@ class ClinicOperationsTests(TestCase):
         self.assertEqual(row.status, PayrollRecord.Status.PAID)
         self.assertEqual(row.confirmed_by, self.admin)
 
-    def test_create_multi_department_camp(self):
+    def test_department_only_camp_and_tokens(self):
         client = APIClient()
         client.force_authenticate(self.admin)
-        second = User.objects.create_user(username="second-camp-doctor")
-        UserProfile.objects.create(user=second, role=UserRole.DOCTOR, name="Second doctor", department="Eye")
         eye = Department.objects.create(name="Eye", token_prefix="EYE")
-        sessions = [dict(doctorId=str(d.pk), start="09:00", end="12:00", interval=15)
-                    for d in (self.doctor, second)]
-        payload = dict(name="Community", date=date.today().isoformat(),
-                       departmentIds=[str(self.department.pk)], doctorSchedule=sessions)
-        result = client.post("/api/free-camps/", payload, format="json")
-        self.assertEqual(result.status_code, 400)
-        self.assertIn("Second doctor", result.data["detail"])
-        self.assertFalse(FreeCamp.objects.filter(name="Community").exists())
-        payload["departmentIds"].append(str(eye.pk))
+        payload = dict(name="Community", date=(date.today() + timedelta(days=2)).isoformat(),
+                       departmentIds=[str(self.department.pk), str(eye.pk)], capacity=3,
+                       startTime="09:00", endTime="08:00")
+        self.assertEqual(client.post("/api/free-camps/", payload, format="json").status_code, 400)
+        payload["endTime"] = "13:00"
         result = client.post("/api/free-camps/", payload, format="json")
         self.assertEqual(result.status_code, 201, result.data)
-        self.assertEqual(FreeCamp.objects.get(pk=result.data["id"]).doctor_schedule, sessions)
-
-    def test_camp_sessions_and_print_data(self):
-        client = APIClient()
-        client.force_authenticate(self.admin)
-        day = (date.today() + timedelta(days=3)).isoformat()
-        session = dict(doctorId=str(self.doctor.pk), start="10:00", end="10:30", interval=15)
-        data = dict(name="Dental camp", date=day, departmentIds=[str(self.department.pk)],
-                    doctorSchedule=[session])
-        result = client.post("/api/free-camps/", data, format="json")
-        self.assertEqual(result.status_code, 201, result.data)
-        pk = result.data["id"]
-        url = f"/api/free-camps/{pk}/"
-        self.assertEqual(client.patch(url, {"doctorSchedule": [session, session]}, format="json").status_code, 400)
+        url = f"/api/free-camps/{result.data['id']}/"
         self.assertEqual(client.patch(url, {"status": "OPEN"}, format="json").status_code, 200)
         counter = APIClient()
         counter.force_authenticate(self.counter)
-        query = f"/api/availability/?doctor_id={self.doctor.pk}&date={day}&camp_id={pk}"
-        self.assertEqual(counter.get(query).data["slots"], ["10:00", "10:15"])
-        patient = dict(name="Camp Patient", phoneNo="9903554605", address="Newtown", age=28,
-                       gender="FEMALE", departmentId=str(self.department.pk), campId=pk,
-                       doctorId=str(self.doctor.pk), time="10:30", isFreeCamp=True)
-        self.assertEqual(counter.post("/api/registrations/", patient, format="json").status_code, 400)
-        patient["time"] = "10:15"
-        receipt = counter.post("/api/registrations/", patient, format="json")
-        self.assertEqual(receipt.status_code, 201, receipt.data)
-        self.assertEqual(receipt.data["campAppointment"]["time"], "10:15")
-        self.assertEqual(counter.get(query).data["slots"], ["10:00"])
-        self.assertEqual(client.get(url).data[0]["campAppointment"], receipt.data["campAppointment"])
+        self.assertEqual(counter.get("/api/free-camps/").data[0]["startTime"], "09:00")
+        for i, (dep, token) in enumerate([(self.department, "DEN-001"), (eye, "EYE-001"), (self.department, "DEN-002")]):
+            patient = dict(name=f"Patient {i}", phoneNo=f"990355460{i}", address="Newtown", age=28,
+                           gender="FEMALE", departmentId=str(dep.pk), campId=result.data["id"], isFreeCamp=True)
+            receipt = counter.post("/api/registrations/", patient, format="json")
+            self.assertEqual(receipt.status_code, 201, receipt.data)
+            self.assertEqual(receipt.data["tokenNumber"], token)
+            self.assertIsNone(receipt.data["campAppointment"])
+            self.assertEqual(receipt.data["campDate"], payload["date"])
+            self.assertEqual(receipt.data["campEnd"], "13:00")
+        self.assertFalse(Appointment.objects.exists())
+        self.assertEqual(counter.post("/api/registrations/", patient, format="json").status_code, 409)
+        self.assertEqual(len(client.get(url).data), 3)
         self.assertEqual(counter.get(url).status_code, 403)
-        self.assertEqual(client.patch(url, {"doctorSchedule": []}, format="json").status_code, 409)
 
     def test_admin_selects_departments_and_counter_receipt_has_minimal_fields(self):
         admin_client = APIClient(); admin_client.force_authenticate(self.admin)
@@ -407,8 +388,7 @@ class ClinicOperationsTests(TestCase):
         self.assertEqual(admin_client.patch(f"/api/free-camps/{camp_id}/", {"status":"OPEN"}, format="json").status_code, 200)
 
         counter_client = APIClient(); counter_client.force_authenticate(self.counter)
-        DoctorAvailability.objects.create(doctor=self.doctor, date=date.today()+timedelta(days=1), slots=["10:00"])
-        response = counter_client.post("/api/registrations/", {"name":"Camp Patient", "phoneNo":"9903554605", "address":"Newtown", "age":28, "gender":"FEMALE", "departmentId":str(self.department.id), "campId":camp_id, "doctorId":str(self.doctor.id), "time":"10:00", "isFreeCamp":True}, format="json")
+        response = counter_client.post("/api/registrations/", {"name":"Camp Patient", "phoneNo":"9903554605", "address":"Newtown", "age":28, "gender":"FEMALE", "departmentId":str(self.department.id), "campId":camp_id, "isFreeCamp":True}, format="json")
         self.assertEqual(response.status_code, 201)
         self.assertEqual(set(["name", "phoneNo", "patientId", "departmentName", "tokenNumber"]) - set(response.data), set())
         self.assertNotIn("roomNumber", response.data)

@@ -273,14 +273,28 @@ class LabRegistrationSerializer(serializers.ModelSerializer):
                     "status": appointment.status}
 
     campId = serializers.CharField(source="camp_registration.camp_id", read_only=True, allow_null=True)
+    campDate = serializers.DateField(source="camp_registration.camp.date", read_only=True, allow_null=True)
+    campStart = serializers.TimeField(source="camp_registration.camp.start_time", format="%H:%M", read_only=True, allow_null=True)
+    campEnd = serializers.TimeField(source="camp_registration.camp.end_time", format="%H:%M", read_only=True, allow_null=True)
     campName = serializers.CharField(source="camp_registration.camp.name", read_only=True, allow_null=True)
 
     class Meta:
         model = LabRegistration
-        fields = ["id", "name", "age", "gender", "phoneNo", "address", "nativePlace", "patientId", "patientUserId", "departmentId", "departmentName", "tokenNumber", "isFreeCamp", "campId", "campName", "campAppointment", "fee", "time", "createdAt"]
+        fields = ["id", "name", "age", "gender", "phoneNo", "address", "nativePlace", "patientId", "patientUserId", "departmentId", "departmentName", "tokenNumber", "isFreeCamp", "campId", "campName", "campDate", "campStart", "campEnd", "campAppointment", "fee", "time", "createdAt"]
 
     def get_time(self, obj: LabRegistration) -> str:
         return obj.created_at.astimezone().strftime("%I:%M %p")
+
+
+class CampHoursSerializer(serializers.Serializer):
+    startTime = serializers.TimeField(source="start_time", allow_null=True, default=None)
+    endTime = serializers.TimeField(source="end_time", allow_null=True, default=None)
+
+    def validate(self, attrs):
+        start, end = attrs["start_time"], attrs["end_time"]
+        if (start is None) != (end is None) or (start and end <= start):
+            raise serializers.ValidationError({"detail": "Enter both camp times with the end after the start, or leave both blank."})
+        return attrs
 
 
 class AvailabilitySerializer(serializers.Serializer):
