@@ -22,7 +22,7 @@ export function ScheduleEditor({ doctors, sessions, onChange }: Props & { onChan
   const input = 'mt-1 block w-full rounded-lg border bg-white p-2';
   return <fieldset className="space-y-3 rounded-xl border p-3 text-sm md:col-span-2">
     <legend className="px-1 font-bold">Doctor schedule (optional)</legend>
-    <p>Leave empty for regular availability. With a schedule, only listed doctors and times are bookable. Select each doctor's department above.</p>
+    <p>Leave empty for regular availability. With a schedule, only listed doctors and times are bookable. Selecting a doctor also selects their department above.</p>
     {sessions.map((row, i) => <div key={i} className="grid grid-cols-2 items-end gap-2 sm:grid-cols-4">
       <label className="col-span-2 sm:col-span-4">Doctor
         <select required className={input} value={row.doctorId} onChange={e => update(i, { doctorId: e.target.value })}>

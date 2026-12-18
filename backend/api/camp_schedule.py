@@ -27,13 +27,15 @@ def validate_schedule(rows, departments):
         role=UserRole.DOCTOR, user__is_active=True
     )} if rows else {}
     schedule = []
-    for row in rows:
+    for index, row in enumerate(rows, start=1):
         if not isinstance(row, dict):
             raise ValidationError({"detail": "Invalid doctor session."})
         key = str(row.get("doctorId"))
         doctor = doctors.get(key)
-        if not doctor or (doctor.department or "").casefold() not in names:
-            raise ValidationError({"detail": "Choose an active doctor and include their department."})
+        if not doctor:
+            raise ValidationError({"detail": f"Session {index} needs an active doctor. Choose another doctor or activate the account."})
+        if (doctor.department or "").casefold() not in names:
+            raise ValidationError({"detail": f"Check the department for {doctor.name} in session {index}. Select the matching camp department."})
         start, end, step = row.get("start"), row.get("end"), row.get("interval")
         a, b = minutes(start), minutes(end)
         if type(step) is not int or not 6 <= step <= 1440 or b - a < step:

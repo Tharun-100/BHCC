@@ -29,15 +29,63 @@ export default function AdminCamps() {
   });
   React.useEffect(() => { load().catch(() => setMessage('Unable to load camps.')); }, []);
 
+  const [creating, setCreating] = React.useState(false);
+  const [createMessage, setCreateMessage] = React.useState('');
+
+  const feedback = React.useRef<HTMLParagraphElement>(null);
+  React.useEffect(() => {
+    if (createMessage && !feedback.current?.closest("form")?.querySelector(":invalid")) feedback.current?.scrollIntoView({ block: 'center' });
+  }, [createMessage]);
+
+  function scheduleError(current: CampForm) {
+    for (const [i, session] of current.doctorSchedule.entries()) {
+      const doctor = doctors.find(d => d.id === session.doctorId);
+      if (!doctor) return `Select a doctor for session ${i + 1} or remove that session.`;
+      const department = departments.find(d => d.name.toLowerCase() === doctor.department?.toLowerCase());
+      if (!department) return `Assign ${doctor.name} to an existing department in the doctor profile before scheduling.`;
+      if (!current.departmentIds.includes(department.id)) return `Select ${department.name} for ${doctor.name} in Camp departments.`;
+      const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+      if (!session.start || !session.end || !Number.isInteger(session.interval) || session.interval < 6 ||
+          minutes(session.end) - minutes(session.start) < session.interval) {
+        return `Check session ${i + 1} for ${doctor.name}. Allow at least one full visit of 6 minutes or more.`;
+      }
+      if (current.doctorSchedule.slice(0, i).some(other => other.doctorId === session.doctorId &&
+          other.start < session.end && other.end > session.start)) {
+        return `Session ${i + 1} overlaps another session for ${doctor.name}. Change the time or remove the duplicate.`;
+      }
+    }
+    return '';
+  }
+
+  function withSchedule(current: CampForm, doctorSchedule: CampForm['doctorSchedule']) {
+    const departmentIds = new Set(current.departmentIds);
+    for (const session of doctorSchedule) {
+      const doctor = doctors.find(d => d.id === session.doctorId);
+      const department = departments.find(d => d.name.toLowerCase() === doctor?.department?.toLowerCase());
+      if (department) departmentIds.add(department.id);
+    }
+    return { ...current, doctorSchedule, departmentIds: Array.from(departmentIds) };
+  }
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!form.departmentIds.length) return setMessage('Select at least one department for the camp.');
+    if (creating) return;
+    const error = scheduleError(form);
+    if (error) return setCreateMessage(error);
+    if (!form.departmentIds.length) return setCreateMessage('Select at least one department for the camp.');
+    setCreating(true);
+    setCreateMessage('');
     try {
       await createFreeCamp({ ...form, capacity: form.capacity ? Number(form.capacity) : undefined });
-      await load();
       setForm(emptyForm);
-      setMessage('Camp created. You can now open it for registration.');
-    } catch (error: any) { setMessage(error?.message || 'Could not create camp.'); }
+      setCreateMessage('Camp created. You can now open it for registration.');
+      await listFreeCamps().then(setCamps).catch(() =>
+        setCreateMessage('Camp created. Refresh the page to see it in the list.'));
+    } catch (error: any) {
+      setCreateMessage(error?.message || 'Could not create camp.');
+    } finally {
+      setCreating(false);
+    }
   };
 
   const setStatus = async (camp: FreeCamp, status: FreeCamp['status']) => {
@@ -52,6 +100,8 @@ export default function AdminCamps() {
   };
 
   const saveCamp = async (camp: FreeCamp) => {
+    const error = scheduleError(campEdit);
+    if (error) return setMessage(error);
     const capacity = campEdit.capacity.trim() === '' ? null : Number(campEdit.capacity);
     if (!campEdit.name.trim() || !campEdit.location.trim() || !campEdit.date) return setMessage('Camp name, date, and location are required.');
     if (!campEdit.departmentIds.length) return setMessage('Select at least one department for the camp.');
@@ -123,15 +173,20 @@ export default function AdminCamps() {
       <div className="rounded-2xl border bg-white p-5"><p className="text-sm font-bold text-gray-500">Open camps</p><p className="mt-1 text-3xl font-black text-green-700">{openCamps}</p></div>
       <div className="rounded-2xl border bg-white p-5"><p className="mb-2 text-sm font-bold text-gray-500">All camps by department</p>{Object.entries(overallDepartmentCounts).sort((a, b) => b[1] - a[1]).map(([name, count]) => <div key={name} className="flex justify-between text-sm"><span>{name}</span><b>{count}</b></div>)}{Object.keys(overallDepartmentCounts).length === 0 && <p className="text-sm text-gray-400">No registrations yet</p>}</div>
     </section>
-    <form onSubmit={submit} className="mx-auto max-w-3xl space-y-4 rounded-3xl border bg-white p-7">
+    <form onInvalid={event => {
+      const field = event.target as HTMLInputElement | HTMLSelectElement;
+      const label = field.getAttribute('placeholder') || field.getAttribute('aria-label') || field.closest('label')?.firstChild?.textContent || 'Camp details';
+      setCreateMessage(`${label.trim()} - ${field.validationMessage}`);
+    }} onChange={() => setCreateMessage('')} onSubmit={submit} className="mx-auto max-w-3xl space-y-4 rounded-3xl border bg-white p-7">
       <h2 className="text-xl font-bold">Create camp</h2>
       <input required placeholder="Camp name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} className="w-full rounded-xl border p-3" />
-      <input required type="date" value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} className="w-full rounded-xl border p-3" />
+      <input required aria-label="Camp date" type="date" value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} className="w-full rounded-xl border p-3" />
       <input required placeholder="Location" value={form.location} onChange={(event) => setForm({ ...form, location: event.target.value })} className="w-full rounded-xl border p-3" />
       <input type="number" min="1" placeholder="Total camp capacity (optional)" value={form.capacity} onChange={(event) => setForm({ ...form, capacity: event.target.value })} className="w-full rounded-xl border p-3" />
       <DepartmentChoices departments={departments} selected={form.departmentIds} onChange={(departmentIds) => setForm({ ...form, departmentIds })} />
-      <ScheduleEditor doctors={doctors} sessions={form.doctorSchedule} onChange={doctorSchedule => setForm({ ...form, doctorSchedule })} />
-      <button className="w-full rounded-xl bg-sky-600 py-3 font-bold text-white">Create camp</button>
+      <ScheduleEditor doctors={doctors} sessions={form.doctorSchedule} onChange={doctorSchedule => setForm(withSchedule(form, doctorSchedule))} />
+      {createMessage && <p ref={feedback} role="alert" className="rounded-xl bg-sky-50 p-3 text-sky-900">{createMessage}</p>}
+      <button disabled={creating} className="w-full rounded-xl bg-sky-600 py-3 font-bold text-white disabled:opacity-60">{creating ? 'Creating camp...' : 'Create camp'}</button>
     </form>
 
     <div className="mt-8 space-y-4">{camps.map((camp) => <article key={camp.id} className="rounded-3xl border bg-white p-6">
@@ -154,7 +209,8 @@ export default function AdminCamps() {
         <label className="text-sm font-semibold">Location<input value={campEdit.location} onChange={(event) => setCampEdit({ ...campEdit, location: event.target.value })} className="mt-1 w-full rounded-lg border p-2" /></label>
         <label className="text-sm font-semibold">Total capacity<input type="number" min={Math.max(1, camp.registrationCount)} placeholder="Empty means unlimited" value={campEdit.capacity} onChange={(event) => setCampEdit({ ...campEdit, capacity: event.target.value })} className="mt-1 w-full rounded-lg border p-2" /></label>
         <div className="md:col-span-2"><DepartmentChoices departments={departments} selected={campEdit.departmentIds} onChange={(departmentIds) => setCampEdit({ ...campEdit, departmentIds })} /></div>
-        <ScheduleEditor doctors={doctors} sessions={campEdit.doctorSchedule} onChange={doctorSchedule => setCampEdit({ ...campEdit, doctorSchedule })} />
+        <ScheduleEditor doctors={doctors} sessions={campEdit.doctorSchedule} onChange={doctorSchedule => setCampEdit(withSchedule(campEdit, doctorSchedule))} />
+        {message && <p role="alert" className="md:col-span-2">{message}</p>}
         <div className="flex gap-2 md:col-span-2"><button type="button" onClick={() => saveCamp(camp)} className="rounded-lg bg-sky-700 px-3 py-2 text-sm font-bold text-white">Save camp</button><button type="button" onClick={() => setEditingCampId(null)} className="rounded-lg border bg-white px-3 py-2 text-sm font-bold">Cancel editing</button></div>
       </div>}
     </article>)}</div>

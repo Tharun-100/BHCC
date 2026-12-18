@@ -350,6 +350,25 @@ class ClinicOperationsTests(TestCase):
         self.assertEqual(row.status, PayrollRecord.Status.PAID)
         self.assertEqual(row.confirmed_by, self.admin)
 
+    def test_create_multi_department_camp(self):
+        client = APIClient()
+        client.force_authenticate(self.admin)
+        second = User.objects.create_user(username="second-camp-doctor")
+        UserProfile.objects.create(user=second, role=UserRole.DOCTOR, name="Second doctor", department="Eye")
+        eye = Department.objects.create(name="Eye", token_prefix="EYE")
+        sessions = [dict(doctorId=str(d.pk), start="09:00", end="12:00", interval=15)
+                    for d in (self.doctor, second)]
+        payload = dict(name="Community", date=date.today().isoformat(),
+                       departmentIds=[str(self.department.pk)], doctorSchedule=sessions)
+        result = client.post("/api/free-camps/", payload, format="json")
+        self.assertEqual(result.status_code, 400)
+        self.assertIn("Second doctor", result.data["detail"])
+        self.assertFalse(FreeCamp.objects.filter(name="Community").exists())
+        payload["departmentIds"].append(str(eye.pk))
+        result = client.post("/api/free-camps/", payload, format="json")
+        self.assertEqual(result.status_code, 201, result.data)
+        self.assertEqual(FreeCamp.objects.get(pk=result.data["id"]).doctor_schedule, sessions)
+
     def test_camp_sessions_and_print_data(self):
         client = APIClient()
         client.force_authenticate(self.admin)
