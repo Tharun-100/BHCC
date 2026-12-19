@@ -183,43 +183,34 @@ const CounterDashboard: React.FC<{ user: User }> = () => {
   const camp = camps.find((row) => row.id === form.campId);
   const availableDepartments = form.isFreeCamp ? camp?.departments || [] : departments;
 
-  const lookup = async () => {
-    setMessage("");
+  const [lookupError, setLookupError] = React.useState("");
+  const [checkedPhone, setCheckedPhone] = React.useState("");
+  const [retry, setRetry] = React.useState(0);
+  React.useEffect(() => {
+    let active = true;
+    setLookupError("");
     setMatches([]);
     if (form.phoneNo.length !== 10) return;
-    try {
-      const rows = await lookupPatientsByPhone(form.phoneNo, form.name);
-      setMatches(rows);
-      const exact = rows.find((row) => row.exactMatch);
-      if (exact) {
-        setForm((current) => ({
-          ...current,
-          existingPatientId: exact.userId,
-          createSeparatePatient: false,
-          name: exact.name,
-          address: exact.address,
-          age: exact.age == null ? "" : String(exact.age),
-          gender: exact.gender,
-          nativePlace: exact.nativePlace || "",
-          enablePortalLogin: false,
-          portalPassword: "",
-          confirmPortalPassword: "",
-        }));
-        setMessage(
-          `Existing patient found: ${exact.patientId}. Details were filled automatically.`,
-        );
-      } else if (rows.length)
-        setMessage(
-          "This mobile number exists, but the name does not match. Select the correct patient or create a separate patient.",
-        );
-      else
-        setMessage(
-          "No existing patient found. A new BHCC patient ID will be created.",
-        );
-    } catch (error: any) {
-      setMessage(error?.message || "Patient lookup failed.");
-    }
-  };
+    lookupPatientsByPhone(form.phoneNo)
+      .then((rows) => {
+        if (active) {
+          setMatches(rows);
+          setCheckedPhone(form.phoneNo);
+        }
+      })
+      .catch(() => {
+        if (active) setLookupError("Unable to check this number. Try again.");
+      });
+    return () => { active = false; };
+  }, [form.phoneNo, retry]);
+
+  const clearPatient = () => ({
+    ...emptyForm,
+    isFreeCamp: form.isFreeCamp,
+    campId: form.campId,
+    departmentId: form.departmentId,
+    phoneNo: form.phoneNo,
+  });
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -907,22 +898,6 @@ const CounterDashboard: React.FC<{ user: User }> = () => {
             )}
 
             <label className="block text-sm font-bold">
-              <Required>Name</Required>
-              <input
-                required
-                value={form.name}
-                onChange={(event) =>
-                  setForm({
-                    ...form,
-                    name: event.target.value,
-                    existingPatientId: "",
-                    createSeparatePatient: false,
-                  })
-                }
-                className="mt-1 w-full rounded-xl border p-3"
-              />
-            </label>
-            <label className="block text-sm font-bold">
               <Required>Mobile number</Required>
               <div className="mt-1 flex gap-2">
                 <input
@@ -930,22 +905,25 @@ const CounterDashboard: React.FC<{ user: User }> = () => {
                   inputMode="numeric"
                   pattern="[0-9]{10}"
                   value={form.phoneNo}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    setMessage("");
+                    setCheckedPhone("");
+                    setMatches([]);
                     setForm({
-                      ...form,
-                      phoneNo: event.target.value
-                        .replace(/\D/g, "")
-                        .slice(0, 10),
-                      existingPatientId: "",
+                      ...(form.existingPatientId ? clearPatient() : form),
+                      phoneNo: event.target.value.replace(/\D/g, "").slice(0, 10),
                       createSeparatePatient: false,
-                    })
-                  }
-                  onBlur={lookup}
+                    });
+                  }}
                   className="min-w-0 flex-1 rounded-xl border p-3"
                 />
                 <button
                   type="button"
-                  onClick={lookup}
+                  disabled={form.phoneNo.length !== 10 || Boolean(form.existingPatientId)}
+                  onClick={() => {
+                    setCheckedPhone("");
+                    setRetry((value) => value + 1);
+                  }}
                   className="rounded-xl border px-3"
                   aria-label="Check existing patient"
                 >
@@ -953,10 +931,17 @@ const CounterDashboard: React.FC<{ user: User }> = () => {
                 </button>
               </div>
             </label>
+            {lookupError ? (
+              <p role="alert">{lookupError}</p>
+            ) : (
+              <p className="text-sm text-gray-600">
+                Enter a mobile number to register an existing patient or add another patient sharing the number.
+              </p>
+            )}
             {matches.length > 0 && (
               <fieldset className="rounded-xl border border-amber-200 bg-amber-50 p-3">
                 <legend className="font-bold">
-                  Patient exists — confirm identity
+                  Register an existing patient or add a new one
                 </legend>
                 {matches.map((row) => (
                   <label key={row.userId} className="mt-2 flex gap-2">
@@ -986,7 +971,7 @@ const CounterDashboard: React.FC<{ user: User }> = () => {
                     />
                     <span>
                       {row.name} — {row.patientId}
-                      {row.exactMatch ? " (exact match)" : ""}
+                      {row.age != null && ` · Age ${row.age}`} {row.gender}
                     </span>
                   </label>
                 ))}
@@ -998,8 +983,7 @@ const CounterDashboard: React.FC<{ user: User }> = () => {
                     checked={form.createSeparatePatient}
                     onChange={() =>
                       setForm({
-                        ...form,
-                        existingPatientId: "",
+                        ...(form.existingPatientId ? clearPatient() : form),
                         createSeparatePatient: true,
                       })
                     }
@@ -1011,6 +995,21 @@ const CounterDashboard: React.FC<{ user: User }> = () => {
                 </label>
               </fieldset>
             )}
+            <label className="block text-sm font-bold">
+              <Required>Name</Required>
+              <input
+                required
+                readOnly={Boolean(form.existingPatientId)}
+                value={form.name}
+                onChange={(event) =>
+                  setForm({
+                    ...form,
+                    name: event.target.value,
+                  })
+                }
+                className="mt-1 w-full rounded-xl border p-3"
+              />
+            </label>
             <label className="block text-sm font-bold">
               <Required>Address</Required>
               <textarea
@@ -1166,10 +1165,10 @@ const CounterDashboard: React.FC<{ user: User }> = () => {
               </p>
             )}
             <button
-              disabled={saving || !form.departmentId}
+              disabled={saving || !form.departmentId || checkedPhone !== form.phoneNo || Boolean(lookupError)}
               className="w-full rounded-xl bg-sky-600 py-4 font-bold text-white disabled:opacity-60"
             >
-              {saving ? "Registering..." : "Register patient"}
+              {saving ? "Registering..." : form.existingPatientId ? "Register existing patient" : "Register patient"}
             </button>
           </form>
           <div className="overflow-hidden rounded-3xl border bg-white">

@@ -1528,11 +1528,13 @@ def registrations(request):
         create_separate_patient = bool(request.data.get("createSeparatePatient", False))
         profile = next((item for item in matching_profiles if str(item.user_id) == str(existing_patient_id)), None) if existing_patient_id else None
         normalized_name = " ".join(name.casefold().split())
-        if not profile:
+        if existing_patient_id and (not profile or create_separate_patient):
+            return Response({"detail": "Please reselect the patient for this mobile number."}, status=status.HTTP_409_CONFLICT)
+        if not profile and not create_separate_patient:
             exact_names = [item for item in matching_profiles if " ".join(item.name.casefold().split()) == normalized_name]
-            if len(exact_names) == 1:
+            if not camp and len(exact_names) == 1:
                 profile = exact_names[0]
-            elif matching_profiles and not create_separate_patient:
+            elif matching_profiles:
                 return Response({"detail": "This mobile number already belongs to an existing patient. Confirm the correct patient before registering.", "matches": [{"userId": str(item.user_id), "patientId": item.patient_id, "name": item.name, "phoneNo": item.phone_no} for item in matching_profiles]}, status=status.HTTP_409_CONFLICT)
         if profile:
             if portal_password:

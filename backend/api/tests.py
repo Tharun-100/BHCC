@@ -437,6 +437,32 @@ class ClinicOperationsTests(TestCase):
         self.assertEqual(UserProfile.objects.get(user__username="linked@example.com").patient_id, patient_id)
         self.assertEqual(UserProfile.objects.filter(phone_no="9903554606").count(), 1)
 
+    def test_camp_shared_number_and_name_require_explicit_patient_choice(self):
+        camp = FreeCamp.objects.create(name="Family camp", date=date.today()+timedelta(days=1),
+                                       status=FreeCamp.Status.OPEN, created_by=self.admin, is_active=True)
+        camp.departments.add(self.department)
+        client = APIClient()
+        client.force_authenticate(self.counter)
+        url = "/api/registrations/"
+        payload = dict(name="Sam", phoneNo="9903554607", address="Kolkata", age=40,
+                       gender="MALE", departmentId=self.department.pk)
+        original = client.post(url, payload, format="json")
+        self.assertEqual(original.status_code, 201, original.data)
+        payload.update(isFreeCamp=True, campId=camp.pk)
+        self.assertEqual(client.post(url, payload, format="json").status_code, 409)
+        second = client.post(url, dict(payload, age=19, createSeparatePatient=True), format="json")
+        self.assertEqual(second.status_code, 201, second.data)
+        self.assertNotEqual(second.data["patientId"], original.data["patientId"])
+        matches = client.get(url+"patient-lookup/", {"phone": payload["phoneNo"]}).data
+        self.assertEqual(len(matches), 2)
+        first = next(row for row in matches if row["patientId"] == original.data["patientId"])
+        self.assertEqual(first["age"], 40)
+        returning = client.post(url, dict(payload, existingPatientId=first["userId"]), format="json")
+        self.assertEqual(returning.status_code, 201, returning.data)
+        self.assertEqual(returning.data["patientId"], original.data["patientId"])
+        self.assertNotEqual(returning.data["tokenNumber"], second.data["tokenNumber"])
+        self.assertEqual(camp.registrations.count(), 2)
+
     def test_shared_mobile_can_create_separate_patient_only_when_confirmed(self):
         first = User.objects.create_user(username="family-one")
         UserProfile.objects.create(user=first, role=UserRole.PATIENT, name="Family One", phone_no="9903554607", patient_id="BHCC900000001")
