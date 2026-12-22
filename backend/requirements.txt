@@ -8,7 +8,7 @@ razorpay>=1.4,<2
 paytmchecksum==1.7.0
 pycryptodome>=3.21,<4
 django-anymail[resend]>=13,<16
-setuptools>=70,<81
+setuptools>=84.0.0,<85
 gunicorn>=23,<24
 whitenoise>=6.9,<7
 reportlab>=4.2,<5
